@@ -1,4 +1,11 @@
+import { execSync } from 'child_process';
 import { JSDOM, VirtualConsole } from 'jsdom';
+
+import fs from 'fs';
+import path from 'path';
+import puppeteer from 'puppeteer';
+
+const sqldb='/opt/trailbase/traildepot/data/main.db';
 
 /**
  * Parse relative time strings like "40m", "2h", "3d" into milliseconds
@@ -101,3 +108,88 @@ export async function scrollToBottom(page) {
 		if (newHeight === previousHeight) { break; }
 	}
 }
+
+export async function parseNewsTitle(urlMap, pcnt, item){
+	const browser = await puppeteer.launch({
+		headless: true,
+		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+	});
+
+	let a, b, c, d;
+	try {
+		const page = await browser.newPage();
+
+		await page.setViewport({ width: 1920, height: 1080 });
+		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36');
+
+		for (const [key, url] of urlMap) {
+			console.info(`  parse ${url}`);
+
+			let orgf = key;
+			let dest = url;
+			for (let i = 0; i < pcnt; i++) {
+				let s = i + 1;
+				s > 1 ?  dest = url + s : dest = url;
+
+				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 10000});
+
+				let file = orgf + s + '.html'
+				const html = await page.content();
+				fs.writeFileSync(file, html, 'utf8');
+
+				const col_t = extractHtmlText(html, item[0]);
+				const col_u = extractHtmlText(html, item[1]);
+				const col_p = extractHtmlText(html, item[2]);
+				const col_d = extractHtmlText(html, item[3]);
+				console.info(`  parse ${col_t.length} ${col_u.length} ${col_p.length} ${col_d.length} entries`);
+
+				let sql="";
+				for (let j = 0; j < col_t.length; j++) {
+					let pubt = getTimeAgoString(col_d[j].slice(0, 3));
+					let news = col_t[j].replaceAll('"', '').replaceAll(',', '_').replaceAll(`'`, '');
+					let pubs = col_p[j];
+					let link = col_u[j];
+
+					const find = col_u[j].match(/\d{7,}/);
+					const idns = find ? find[0] : null;
+
+					sql = sql + `INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('${idns}', '${pubt}', '${pubs}', '${news}', '${link}');\n`
+					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
+				}
+				await new Promise((resolve) => setTimeout(resolve, 1000));
+				file = orgf + s + '.sql'
+				fs.writeFileSync(file, sql, 'utf8');
+
+				try {
+					  const output = execSync(`sqlite3 ${sqldb} < ${file} &>/dev/null `, { encoding: 'utf8' });
+					  console.log("  info saved to db");
+				} catch (error) {
+					console.error('  error:', error.status);
+				}
+			}
+		}
+	} catch (error) {
+		console.error('error:', error);
+	} finally {
+		await browser.close();
+	}
+}
+
+/*
+CREATE TABLE "newsdepot" (
+    "id" INTEGER PRIMARY KEY NOT NULL,
+    "idns" TEXT NOT NULL UNIQUE,
+    "pubt" TEXT NOT NULL,
+    "pubs" TEXT NOT NULL,
+    "news" TEXT NOT NULL,
+    "link" TEXT NULL,
+    "baro" TEXT NULL,
+    "keyw" TEXT NULL,
+    "ners" TEXT NULL
+) STRICT;
+
+INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('083558184', '11/30', 'yahoo', 'news1', 'https://url1');
+INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('077777777', '12/30', 'googe', 'news2', 'https://url8');
+
+sqlite3 /opt/trailbase/traildepot/data/main.db < 1.sql
+*/

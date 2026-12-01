@@ -67,12 +67,7 @@ const ptime = '//div[contains(@class, "post-card-article-link")]//span[contains(
 				const col_u = extractHtmlText(html, ulink);
 				const col_p = extractHtmlText(html, publr);
 				const col_d = extractHtmlText(html, ptime);
-
-				a = col_t.length;
-				b = col_u.length;
-				c = col_p.length;
-				d = col_d.length;
-				console.info(`  parse ${a} ${b} ${c} ${d} entries`);
+				console.info(`  parse ${col_t.length} ${col_u.length} ${col_p.length} ${col_d.length} entries`);
 
 				for (let j = 0; j < col_t.length; j++) {
 					//5 minutes, 45 minutes ago, 2 hours ago, 10 hours 
