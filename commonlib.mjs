@@ -146,7 +146,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				let sql="";
 				for (let j = 0; j < col_t.length; j++) {
 					let pubt = getTimeAgoString(col_d[j].slice(0, 3));
-					let news = col_t[j].replaceAll('"', '').replaceAll(',', '_').replaceAll(`'`, '');
+					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll(`'`, '').replaceAll(`‘`, '').replaceAll(`'`, '’');
 					let pubs = col_p[j];
 					let link = col_u[j];
 
@@ -192,4 +192,7 @@ INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('083558184', '11/30
 INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('077777777', '12/30', 'googe', 'news2', 'https://url8');
 
 sqlite3 /opt/trailbase/traildepot/data/main.db < 1.sql
+
+show all news titles
+cut -c 73- *.sql | awk -F"', '" '{print $1, $4}'
 */
