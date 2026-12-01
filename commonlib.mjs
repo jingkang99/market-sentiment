@@ -115,7 +115,6 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
 	});
 
-	let a, b, c, d;
 	try {
 		const page = await browser.newPage();
 
@@ -132,6 +131,21 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				s > 1 ?  dest = url + s : dest = url;
 
 				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 10000});
+				
+				if (/www\.benzinga\.com/.test(url)) {
+					for (let p = 1; p <= 10; p++) {
+						await scrollToBottom(page);
+						await new Promise((resolve) => setTimeout(resolve, 1000));
+					}
+					try {
+						for (let p = 1; p <= 5; p++) {
+							await page.locator('div ::-p-text(Load more)').click();
+							await new Promise((resolve) => setTimeout(resolve, 1000));
+						}
+					} catch (error) {
+						console.info("  no load more found")
+					}
+				}
 
 				let file = orgf + s + '.html'
 				const html = await page.content();
@@ -145,10 +159,18 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 
 				let sql="";
 				for (let j = 0; j < col_t.length; j++) {
-					let pubt = getTimeAgoString(col_d[j].slice(0, 3));
-					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll(`'`, '').replaceAll(`‘`, '').replaceAll(`'`, '’');
+					//5 minutes, 45 minutes ago, 2 hours ago, 10 hours 
+					let d1 = col_d[j].slice(0, 4).replaceAll(' ', '').slice(0, 3);
+					d1 = d1.replaceAll('i', '').replaceAll('o', '').replaceAll('a', '');
+
+					let pubt = getTimeAgoString(d1);
+					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll(`'`, '').replaceAll(`‘`, '');
 					let pubs = col_p[j];
 					let link = col_u[j];
+
+					if (/www\.benzinga\.com/.test(url)) {
+						pubs = 'benzinga';
+					}
 
 					const find = col_u[j].match(/\d{7,}/);
 					const idns = find ? find[0] : null;
@@ -161,8 +183,8 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				fs.writeFileSync(file, sql, 'utf8');
 
 				try {
-					  const output = execSync(`sqlite3 ${sqldb} < ${file} &>/dev/null `, { encoding: 'utf8' });
-					  console.log("  info saved to db");
+					const output = execSync(`sqlite3 ${sqldb} < ${file} &>/dev/null `, { encoding: 'utf8' });
+					console.log("  info saved to db");
 				} catch (error) {
 					console.error('  error:', error.status);
 				}
