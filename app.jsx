@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { createRoot } from "react-dom/client";
 import { analyze } from "./indicators.js";
 import { PriceChart, COLORS as C } from "./charts.jsx";
-import { getSignal, combineSignals, contextFrom } from "./signals.js";
+import { getSignal, combineSignals, contextFrom } from "./signal.js";
 
 /* ---------- expandable chart card ---------- */
 
