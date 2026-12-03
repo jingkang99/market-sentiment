@@ -1091,7 +1091,8 @@ async function main() {
     const mv = verdictFor(avg);
     console.log(`\n${BOLD}==============================${RESET}`);
     console.log(`${BOLD}MARKET VERDICT (avg of ${opts.symbols.join(', ')}):${RESET}  ${bold(verdictColor(mv)(mv))}  ${scoreColor(avg)(`${avg >= 0 ? '+' : ''}${avg.toFixed(1)}`)}`);
-    console.log(`${dim(`Interval: ${INTERVAL_CONFIG[opts.interval].label} | Holidays: ${opts.useHolidays ? 'enabled' : 'disabled'}`)}`);
+    //console.log(`${dim(`Interval: ${INTERVAL_CONFIG[opts.interval].label} | Holidays: ${opts.useHolidays ? 'enabled' : 'disabled'}`)}`);
+   console.log(``);
   }
 }
 
