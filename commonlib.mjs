@@ -238,7 +238,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					let link = col_u[j];
 
 					const find = col_u[j].match(/\d{7,}/);
-					const idns = find ? find[0] : 'c' + generate9DigitId(link);
+					let   idns = find ? find[0].toString() : 'c' + generate9DigitId(link);
 
 					if (/www\.cnbc\.com/.test(url)) pubs = 'cnbc';
 					if (/www\.benzinga\.com/.test(url)){
