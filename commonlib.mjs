@@ -4,6 +4,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
+import { createHash } from 'crypto';
 
 const sqldb='/opt/trailbase/traildepot/data/main.db';
 
@@ -109,6 +110,60 @@ export async function scrollToBottom(page) {
 	}
 }
 
+async function autoScrollToBottom(page, maxSteps = 15) {
+  for (let i = 0; i < maxSteps; i++) {
+    const atBottom = await page.evaluate(() => {
+      const prevHeight = document.body.scrollHeight;
+      window.scrollBy(0, Math.floor(window.innerHeight * 0.85));
+      return window.scrollY + window.innerHeight >= prevHeight - 50;
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    if (atBottom) break;
+  }
+}
+
+function generate9DigitId(inputString) {
+	const hash = createHash('sha256').update(inputString).digest('hex');
+	const numericValue = BigInt(`0x${hash.slice(0, 12)}`);
+	const nineDigitId = (numericValue % 900000000n) + 100000000n;
+	return nineDigitId.toString();
+}
+
+async function clickLoadMoreCNBC(page) {
+	await autoScrollToBottom(page);
+	
+    const buttonHandle = await page.evaluateHandle(() => {
+      const candidates = Array.from(
+        document.querySelectorAll('button, [role="button"], a')
+      );
+      return (
+        candidates.find((el) => {
+          const text = (el.innerText || el.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+          const rect = el.getBoundingClientRect();
+          const style = window.getComputedStyle(el);
+          const visible =
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            rect.width > 0 &&
+            rect.height > 0;
+          return visible && (text === 'load more' || text.startsWith('load more'));
+        }) || null
+      );
+    });
+
+    const element = buttonHandle.asElement();
+    if (!element) {
+      throw new Error('Could not find a visible "Load More" button on the page.');
+    }
+
+    await element.scrollIntoViewIfNeeded();
+    await element.click();
+	await new Promise(r => setTimeout(r, 2500));
+}
+
 export async function parseNewsTitle(urlMap, pcnt, item){
 	const browser = await puppeteer.launch({
 		headless: true,
@@ -120,6 +175,17 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 
 		await page.setViewport({ width: 1920, height: 1080 });
 		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36');
+
+		// Block heavy media/ads if you only want article/market DOM updates faster
+		await page.setRequestInterception(true);
+		page.on('request', (req) => {
+			const type = req.resourceType();
+			if (['image', 'media', 'font'].includes(type)) {
+				req.abort();
+			} else {
+				req.continue();
+			}
+		});
 
 		for (const [key, url] of urlMap) {
 			console.info(`  parse ${url}`);
@@ -133,10 +199,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 10000});
 				
 				if (/www\.benzinga\.com/.test(url)) {
-					for (let p = 1; p <= 10; p++) {
-						await scrollToBottom(page);
-						await new Promise((resolve) => setTimeout(resolve, 1000));
-					}
+					await autoScrollToBottom(page);
 					try {
 						for (let p = 1; p <= 5; p++) {
 							await page.locator('div ::-p-text(Load more)').click();
@@ -145,6 +208,8 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					} catch (error) {
 						console.info("  no load more found")
 					}
+				} else if (/www\.cnbc\.com/.test(url)) {
+					await clickLoadMoreCNBC(page);
 				}
 
 				let file = orgf + s + '.html'
@@ -163,17 +228,18 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					let d1 = col_d[j].slice(0, 4).replaceAll(' ', '').slice(0, 3);
 					d1 = d1.replaceAll('i', '').replaceAll('o', '').replaceAll('a', '');
 
+					/www\.cnbc\.com/.test(url) ? d1 = '1m' : d1 = d1.replaceAll('i', '').replaceAll('o', '').replaceAll('a', '');
+
 					let pubt = getTimeAgoString(d1);
 					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll(`'`, '').replaceAll(`‘`, '');
 					let pubs = col_p[j];
 					let link = col_u[j];
 
-					if (/www\.benzinga\.com/.test(url)) {
-						pubs = 'benzinga';
-					}
+					/www\.benzinga\.com/.test(url) ? pubs = 'benzinga' : pubs = col_p[j];
+					/www\.cnbc\.com/.test(url)	   ? pubs = 'cnbc'     : pubs = col_p[j];
 
 					const find = col_u[j].match(/\d{7,}/);
-					const idns = find ? find[0] : null;
+					const idns = find ? find[0] : 'c' + generate9DigitId(link);
 
 					sql = sql + `INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('${idns}', '${pubt}', '${pubs}', '${news}', '${link}');\n`
 					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
@@ -186,12 +252,12 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					const output = execSync(`sqlite3 ${sqldb} < ${file} &>/dev/null `, { encoding: 'utf8' });
 					console.log("  info saved to db");
 				} catch (error) {
-					console.error('  error:', error.status);
+					console.error('  error 0 ', error.status);
 				}
 			}
 		}
 	} catch (error) {
-		console.error('error:', error);
+		console.error('  error 1 ', error.status);
 	} finally {
 		await browser.close();
 	}
