@@ -13,7 +13,7 @@ urlMap.set('_bl', 'https://www.benzinga.com/latest');
 
 const title = '//div[contains(@class, "post-card-text")]//span[contains(@class, "inline")]//text()';
 const ulink = '//div[contains(@class, "post-card-text")]//a/@href';
-const publr = '//div[contains(@class, "post-card-text")]//a/@href';
+const publr = '//div[contains(@class, "post-card-text")]//span[contains(@class, "post-teaser")]//text()';
 const ptime = '//div[contains(@class, "post-card-article-link")]//span[contains(@class, "post-elapsed")]//text()';
 
 const item = [title, ulink, publr, ptime];

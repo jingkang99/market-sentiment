@@ -235,11 +235,14 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					let pubs = col_p[j];
 					let link = col_u[j];
 
-					/www\.benzinga\.com/.test(url) ? pubs = 'benzinga' : pubs = col_p[j];
-					/www\.cnbc\.com/.test(url)	   ? pubs = 'cnbc'     : pubs = col_p[j];
-
 					const find = col_u[j].match(/\d{7,}/);
 					const idns = find ? find[0] : 'c' + generate9DigitId(link);
+
+					if (/www\.cnbc\.com/.test(url)) pubs = 'cnbc';
+					if (/www\.benzinga\.com/.test(url)){
+						pubs = 'benzinga';
+						idns = 'b' + idns;
+					}
 
 					sql = sql + `INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('${idns}', '${pubt}', '${pubs}', '${news}', '${link}');\n`
 					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
