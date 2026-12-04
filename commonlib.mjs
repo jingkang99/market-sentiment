@@ -5,8 +5,10 @@ import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
 import { createHash } from 'crypto';
+import process from 'process';
 
-const sqldb='/opt/trailbase/traildepot/data/main.db';
+const sqldb = '/opt/trailbase/traildepot/data/main.db';
+const tmDir = process.env.NEWS ? process.env.NEWS + '/' : './';
 
 /**
  * Parse relative time strings like "40m", "2h", "3d" into milliseconds
@@ -212,7 +214,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					await clickLoadMoreCNBC(page);
 				}
 
-				let file = orgf + s + '.html'
+				let file = tmDir + orgf + s + '.html'
 				const html = await page.content();
 				fs.writeFileSync(file, html, 'utf8');
 
