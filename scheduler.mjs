@@ -3,6 +3,9 @@ import { promisify } from 'util';
 import { appendFileSync } from 'fs';
 import { exec } from 'child_process';
 
+const tmDir = process.env.NEWS ? process.env.NEWS + '/' : './';
+console.log(tmDir);
+
 const execPromise = promisify(exec);
 
 // ========== CONFIGURATION ==========
@@ -14,7 +17,7 @@ const CONFIG = {
   scripts: [
     './save_yhoo.mjs',
     './save_bzga.mjs',
-	'./save_cnbc.mjs'
+    './save_cnbc.mjs'
   ],
 
   // Enable file logging

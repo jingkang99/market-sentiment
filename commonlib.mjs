@@ -243,7 +243,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					if (/www\.cnbc\.com/.test(url)) pubs = 'cnbc';
 					if (/www\.benzinga\.com/.test(url)){
 						pubs = 'benzinga';
-						idns = 'b' + idns;
+						idns = 'b' + idns.toString();
 					}
 
 					sql = sql + `INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('${idns}', '${pubt}', '${pubs}', '${news}', '${link}');\n`
@@ -262,7 +262,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 			}
 		}
 	} catch (error) {
-		console.error('  error 1 ', error.status);
+		console.error('  error 1 ', error);
 	} finally {
 		await browser.close();
 	}
