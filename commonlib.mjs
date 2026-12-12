@@ -53,6 +53,56 @@ function timeAgo(input, now = new Date()) {
   return new Date(now.getTime() - ms);
 }
 
+/**
+ * Parse various date/time formats into a Date object
+ * Supports: "4 hours ago", "2026-12-12T18:07:00.000Z", "Aug 18, 2026", relative like "40m", "2h"
+ * @param {string} input - Date string from website
+ * @returns {Date|null}
+ */
+function parseTimeString(input) {
+  if (!input || typeof input !== 'string') return null;
+  
+  // Try ISO format first (from datetime attribute)
+  const isoMatch = input.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})/);
+  if (isoMatch) {
+    const d = new Date(isoMatch[1] + 'Z');
+    if (!isNaN(d.getTime())) return d;
+  }
+  
+  // Try "4 hours ago", "5 mins ago" patterns
+  const agoMatch = input.match(/(\d+)\s*(second|minute|hour|day|week|month|year)s?\s*ago/i);
+  if (agoMatch) {
+    const num = parseInt(agoMatch[1]);
+    const unit = agoMatch[2].toLowerCase();
+    const table = {
+      second: 1000, minute: 60_000, hour: 3_600_000,
+      day: 86_400_000, week: 604_800_000, month: 2_629_800_000, year: 31_557_600_000
+    };
+    return new Date(Date.now() - num * table[unit]);
+  }
+  
+  // Try absolute date format like "Aug 18, 2026" or "Dec 12, 2026"
+  const dateMatch = input.match(/([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})/);
+  if (dateMatch) {
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const month = months.indexOf(dateMatch[1]);
+    if (month >= 0) {
+      const d = new Date(parseInt(dateMatch[3]), month, parseInt(dateMatch[2]));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+  
+  // Try relative duration like "40m", "2h"
+  const durationMs = parseDuration(input);
+  if (durationMs !== null) {
+    return new Date(Date.now() - durationMs);
+  }
+  
+  // Last resort: let Date parse it
+  const d = new Date(input);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 /** Convert to a local-timezone ISO string (with timezone offset), e.g. 2026-11-29T14:53:05-08:00 */
 function toLocalISO(date) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -72,29 +122,32 @@ function formatDate(date) {
 
 /** One-stop: directly returns the formatted string */
 export function getTimeAgoString(input, now = new Date()) {
-  return formatDate(timeAgo(input, now));
+  const date = parseTimeString(input);
+  return date ? formatDate(date) : formatDate(now);
 }
 
 // ---- DOM
-export function extractHtmlText(html, regex) {
+export function extractHtmlText(html, xpath) {
 	const virtualConsole = new VirtualConsole();
 	virtualConsole.forwardTo(console, { jsdomErrors: "none" });
 
     const { document } = new JSDOM(html, { virtualConsole }).window;
 
+    // Use ORDERED_NODE_SNAPSHOT_TYPE which works with both text and attribute results
     const result = document.evaluate(
-        regex,
+        xpath,
         document,
         null,
-        document.defaultView.XPathResult.ANY_TYPE,
+        document.defaultView.XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
         null
     );
 
     const reslt = [];
-    let node = result.iterateNext();
-    while (node) {
-        reslt.push(node.textContent.trim());
-        node = result.iterateNext();
+    for (let i = 0; i < result.snapshotLength; i++) {
+        const node = result.snapshotItem(i);
+        // For attribute nodes, use nodeValue; for text nodes, use textContent
+        const text = node.nodeType === 2 ? node.nodeValue : node.textContent;
+        reslt.push(text?.trim() ?? '');
     }
     return reslt;
 }
@@ -168,8 +221,10 @@ async function clickLoadMoreCNBC(page) {
 
 export async function parseNewsTitle(urlMap, pcnt, item){
 	const browser = await puppeteer.launch({
-		headless: true,
-		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+		headless: false,
+		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
+		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
+		ignoreDefaultArgs: ['--enable-automation']
 	});
 
 	try {
@@ -178,12 +233,20 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 		await page.setViewport({ width: 1920, height: 1080 });
 		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36');
 
+		// Inject stealth scripts to avoid bot detection
+		await page.evaluateOnNewDocument(() => {
+			Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+			Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+			Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+			window.chrome = { runtime: {} };
+		});
+
 		// Block heavy media/ads if you only want article/market DOM updates faster
 		await page.setRequestInterception(true);
 		page.on('request', (req) => {
 			const type = req.resourceType();
 			if (['image', 'media', 'font'].includes(type)) {
-				req.abort();
+				// req.abort();
 			} else {
 				req.continue();
 			}
@@ -194,11 +257,22 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 
 			let orgf = key;
 			let dest = url;
+			
 			for (let i = 0; i < pcnt; i++) {
 				let s = i + 1;
-				s > 1 ?  dest = url + s : dest = url;
+				// Build pagination URL based on site pattern
+				if (/www\.thestreet\.com/.test(url)) {
+					// TheStreet uses /page/N pattern
+					dest = s > 1 ? `${url}/page/${s}` : url;
+				} else {
+					// Other sites append number directly
+					dest = s > 1 ? url + s : url;
+				}
 
-				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 10000});
+				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 45000});
+				
+				// Save to disk
+				await page.screenshot({ path: 'screenshot.png' });
 				
 				if (/www\.benzinga\.com/.test(url)) {
 					await autoScrollToBottom(page);
@@ -226,18 +300,28 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 
 				let sql="";
 				for (let j = 0; j < col_t.length; j++) {
-					//5 minutes, 45 minutes ago, 2 hours ago, 10 hours 
-					let d1 = col_d[j].slice(0, 4).replaceAll(' ', '').slice(0, 3);
-					d1 = d1.replaceAll('i', '').replaceAll('o', '').replaceAll('a', '');
-
-					/www\.cnbc\.com/.test(url) ? d1 = '1m' : d1 = d1.replaceAll('i', '').replaceAll('o', '').replaceAll('a', '');
-
-					let pubt = getTimeAgoString(d1);
-					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll(`'`, '').replaceAll(`‘`, '');
+					// Parse time: use current time if no time element found
+					let pubt;
+					const timeStr = col_d[j] || '';
+					
+					if (/www\.thestreet\.com/.test(url)) {
+						// thestreet.com provides ISO datetime like "2026-12-12T18:07:00.000Z"
+						// If empty, use current time
+						pubt = timeStr ? getTimeAgoString(timeStr) : formatDate(new Date());
+					} else if (/www\.cnbc\.com/.test(url)) {
+						// CNBC: use fixed relative time
+						pubt = getTimeAgoString('1m');
+					} else {
+						// Yahoo/Benzinga: relative time like "40m", "2 hours ago"
+						// If empty, use current time
+						pubt = timeStr ? getTimeAgoString(timeStr) : formatDate(new Date());
+					}
+					
+					let news = col_t[j].replaceAll('"', '').replaceAll(',', '').replaceAll("'", '').replaceAll('\u2018', '');
 					let pubs = col_p[j];
 					let link = col_u[j];
 
-					const find = col_u[j].match(/\d{7,}/);
+					const find = link.match(/\d{7,}/);
 					let   idns = find ? find[0].toString() : 'c' + generate9DigitId(link);
 
 					if (/www\.cnbc\.com/.test(url)) pubs = 'cnbc';
@@ -245,8 +329,12 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 						pubs = 'benzinga';
 						idns = 'b' + idns.toString();
 					}
+					if (/www\.thestreet\.com/.test(url)) {
+						pubs = 'thestreet';
+						idns = 's' + idns.toString();
+					}
 
-					sql = sql + `INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('${idns}', '${pubt}', '${pubs}', '${news}', '${link}');\n`
+					sql = sql + "INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('" + idns + "', '" + pubt + "', '" + pubs + "', '" + news + "', '" + link + "');\n"
 					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
 				}
 				await new Promise((resolve) => setTimeout(resolve, 1000));
