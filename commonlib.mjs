@@ -221,7 +221,7 @@ async function clickLoadMoreCNBC(page) {
 
 export async function parseNewsTitle(urlMap, pcnt, item){
 	const browser = await puppeteer.launch({
-		headless: false,
+		headless: true,
 		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
 		ignoreDefaultArgs: ['--enable-automation']
@@ -270,10 +270,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				}
 
 				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 45000});
-				
-				// Save to disk
-				await page.screenshot({ path: 'screenshot.png' });
-				
+
 				if (/www\.benzinga\.com/.test(url)) {
 					await autoScrollToBottom(page);
 					try {
