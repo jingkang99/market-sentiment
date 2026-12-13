@@ -220,8 +220,11 @@ async function clickLoadMoreCNBC(page) {
 }
 
 export async function parseNewsTitle(urlMap, pcnt, item){
+	// Check if any URL is thestreet.com (requires headless: false for DataDome bypass)
+	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
+	
 	const browser = await puppeteer.launch({
-		headless: true,
+		headless: !needsVisibleBrowser, // false for thestreet, true for others
 		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
 		ignoreDefaultArgs: ['--enable-automation']
@@ -231,7 +234,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 		const page = await browser.newPage();
 
 		await page.setViewport({ width: 1920, height: 1080 });
-		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36');
+		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
 
 		// Inject stealth scripts to avoid bot detection
 		await page.evaluateOnNewDocument(() => {
@@ -239,6 +242,10 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 			Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
 			Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
 			window.chrome = { runtime: {} };
+			
+			// Add more realistic browser properties
+			Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
+			Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
 		});
 
 		// Block heavy media/ads if you only want article/market DOM updates faster
@@ -258,6 +265,18 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 			let orgf = key;
 			let dest = url;
 			
+			// For TheStreet, visit homepage first to get DataDome cookies
+			if (/www\.thestreet\.com/.test(url)) {
+				console.info('  Warming up DataDome cookies...');
+				try {
+					await page.goto('https://www.thestreet.com/', {waitUntil: 'networkidle2', timeout: 30000});
+					await new Promise(r => setTimeout(r, 2000));
+					console.info('  Cookies warmed up');
+				} catch (e) {
+					console.info('  Homepage warmup failed, continuing...');
+				}
+			}
+			
 			for (let i = 0; i < pcnt; i++) {
 				let s = i + 1;
 				// Build pagination URL based on site pattern
@@ -270,6 +289,9 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				}
 
 				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 45000});
+
+				// Wait a bit for JS to render
+				await new Promise(r => setTimeout(r, 3000));
 
 				if (/www\.benzinga\.com/.test(url)) {
 					await autoScrollToBottom(page);
@@ -288,6 +310,16 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				let file = tmDir + orgf + s + '.html'
 				const html = await page.content();
 				fs.writeFileSync(file, html, 'utf8');
+
+				// Check if blocked by DataDome
+				if (html.length < 5000 && html.includes('captcha')) {
+					console.info('  ⚠️  Blocked by anti-bot protection, retrying...');
+					await new Promise(r => setTimeout(r, 5000));
+					const retryHtml = await page.content();
+					if (retryHtml.length > 5000) {
+						fs.writeFileSync(file, retryHtml, 'utf8');
+					}
+				}
 
 				const col_t = extractHtmlText(html, item[0]);
 				const col_u = extractHtmlText(html, item[1]);

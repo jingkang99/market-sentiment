@@ -3,7 +3,7 @@
 import {parseNewsTitle} from './commonlib.mjs';
 
 const args = process.argv.slice(2);
-const pcnt = parseInt(args[0]) || 200; // Default 200 pages
+const pcnt = parseInt(args[0]) || 1; // Default 1 page
 
 const urlMap = new Map();
 urlMap.set('_ss', 'https://www.thestreet.com/investing/stocks');
