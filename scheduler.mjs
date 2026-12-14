@@ -25,7 +25,10 @@ const CONFIG = {
   logFile: './scheduler.log',
 
   // Execution timeout per script (ms)
-  timeout: 180000
+  // Increased from 180s to 300s to accommodate larger pcnt values
+  // At pcnt=1: ~60s for yhoo, ~15s for bzga/cnbc
+  // At pcnt=50: could take up to 250s depending on site
+  timeout: 300000
 };
 
 // ========== LOGGER ==========

@@ -224,7 +224,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
 	
 	const browser = await puppeteer.launch({
-		headless: !needsVisibleBrowser, // false for thestreet, true for others
+		headless: false, // false for thestreet, true for others
 		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
 		ignoreDefaultArgs: ['--enable-automation']
@@ -277,7 +277,18 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				}
 			}
 			
-			for (let i = 0; i < pcnt; i++) {
+			// pcnt = target number of entries (news items) to collect for this URL
+			// Keep paginating until we've collected at least pcnt entries or run out of pages
+			let totalCollected = 0;
+			let maxPages = 50; // Safety limit to prevent infinite loops
+			
+			for (let i = 0; i < maxPages; i++) {
+				// Stop if we've collected enough entries
+				if (totalCollected >= pcnt) {
+					console.info(`  ✓ Collected ${totalCollected} entries (target: ${pcnt}), stopping`);
+					break;
+				}
+				
 				let s = i + 1;
 				// Build pagination URL based on site pattern
 				if (/www\.thestreet\.com/.test(url)) {
@@ -366,6 +377,10 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					sql = sql + "INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('" + idns + "', '" + pubt + "', '" + pubs + "', '" + news + "', '" + link + "');\n"
 					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
 				}
+				
+				// Update collected count after processing this page
+				totalCollected += col_t.length;
+				
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 				file = orgf + s + '.sql'
 				fs.writeFileSync(file, sql, 'utf8');
