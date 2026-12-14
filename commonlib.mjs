@@ -224,7 +224,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
 	
 	const browser = await puppeteer.launch({
-		headless: false, // false for thestreet, true for others
+		headless: !needsVisibleBrowser, // false for thestreet, true for others
 		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
 		ignoreDefaultArgs: ['--enable-automation']
