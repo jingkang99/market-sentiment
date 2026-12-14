@@ -1,6 +1,7 @@
 import { execSync } from 'child_process';
 import { JSDOM, VirtualConsole } from 'jsdom';
 
+import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
@@ -223,9 +224,9 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 	// Check if any URL is thestreet.com (requires headless: false for DataDome bypass)
 	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
 	
+    const userDataDir = path.join(os.tmpdir(), 'puppeteer-profile');
 	const browser = await puppeteer.launch({
 		headless: !needsVisibleBrowser, // false for thestreet, true for others
-		userDataDir: path.join(process.env.TEMP || 'C:\\Users\\' + process.env.USERNAME, 'puppeteer-profile'),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
 		ignoreDefaultArgs: ['--enable-automation']
 	});

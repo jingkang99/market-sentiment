@@ -16,7 +16,6 @@ const CONFIG = {
   // Local scripts to execute
   scripts: [
     './save_yhoo.mjs',
-    './save_bzga.mjs',
     './save_cnbc.mjs'
   ],
 
