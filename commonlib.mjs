@@ -348,23 +348,14 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 			// that a homepage warm-up navigation actually correlates with
 			// Cloudflare blocking /latest, so we skip it here.
 			
-			// pcnt = target number of entries (news items) to collect for this URL
-			// Keep paginating until we've collected at least pcnt entries or run out of pages
-			let totalCollected = 0;
-			let maxPages = 50; // Safety limit to prevent infinite loops
-			
+			// pcnt = number of pages to process for this URL (default 1).
 			// Only TheStreet supports URL pagination (/page/N). Other sites
 			// (Benzinga, CNBC, Yahoo) use "Load more" buttons instead, so we
 			// stay on the first page and never append page numbers to the URL.
 			const supportsUrlPagination = /www\.thestreet\.com/.test(url);
+			const pageCount = supportsUrlPagination ? pcnt : 1;
 			
-			for (let i = 0; i < maxPages; i++) {
-				// Stop if we've collected enough entries
-				if (totalCollected >= pcnt) {
-					console.info(`  ✓ Collected ${totalCollected} entries (target: ${pcnt}), stopping`);
-					break;
-				}
-				
+			for (let i = 0; i < pageCount; i++) {
 				let s = i + 1;
 				if (supportsUrlPagination) {
 					// TheStreet uses /page/N pattern
@@ -487,9 +478,6 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					console.info('%s  %s',  String(j+1).padStart(2, '0'), news);
 				}
 				
-				// Update collected count after processing this page
-				totalCollected += col_t.length;
-				
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 				file = orgf + s + '.sql'
 				fs.writeFileSync(file, sql, 'utf8');
@@ -507,16 +495,22 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				} catch (error) {
 					console.error('  error 0 ', error.status);
 				}
-				
-				// Sites without URL pagination: only process the first page,
-				// then stop (extra content comes from "Load more" clicks)
-				if (!supportsUrlPagination) break;
 			}
 		}
 	} catch (error) {
 		console.error('  error 1 ', error);
 	} finally {
-		await browser.close();
+		// Close the browser. Note: on Windows puppeteer kills the Chrome process
+		// tree via taskkill; if some helper processes already exited it prints a
+		// harmless "process could not be terminated" message. That is cosmetic
+		// and does not affect the scraped data or the SQL output.
+		try {
+			if (browser.connected) {
+				await browser.close();
+			}
+		} catch (e) {
+			// ignore close errors (browser may have already exited)
+		}
 		// Clean up the per-run profile dir so temp doesn't accumulate
 		try { fs.rmSync(userDataDir, {recursive: true, force: true}); } catch (e) {}
 	}
