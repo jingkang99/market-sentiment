@@ -262,8 +262,11 @@ async function humanScroll(page) {
 }
 
 export async function parseNewsTitle(urlMap, pcnt, item){
-	// Check if any URL is thestreet.com (requires headless: false for DataDome bypass)
-	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
+	// Check if any URL is thestreet.com or benzinga.com (requires headless: false
+	// for DataDome/Cloudflare bypass)
+	const needsVisibleBrowser = Array.from(urlMap.values()).some(url =>
+		/www\.(thestreet|benzinga)\.com/.test(url)
+	);
 	
 	// Use a FRESH profile directory per run. Cloudflare/DataDome flag a
 	// profile after automated visits, so reusing one profile makes every
@@ -296,7 +299,7 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 	const headless = !needsVisibleBrowser || !hasDisplay;
 
 	const browser = await puppeteer.launch({
-		headless,
+		headless: false,
 		userDataDir,
 		...(systemChrome ? { executablePath: systemChrome } : {}),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--profile-directory=Default', '--window-size=1920,1080', '--lang=en-US'],
