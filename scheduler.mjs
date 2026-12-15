@@ -13,10 +13,11 @@ const CONFIG = {
   // Run at minute 0 of every hour (1:00, 2:00, 3:00, ...)
   cronExpression: '0 * * * *',
 
-  // Local scripts to execute
+  // Local scripts to execute (run in sequence, in this order)
   scripts: [
     './save_yhoo.mjs',
-    './save_cnbc.mjs'
+    './save_cnbc.mjs',
+    './save_bzga.mjs'
   ],
 
   // Enable file logging
@@ -76,10 +77,13 @@ async function runScript(scriptPath, index) {
 async function runHourlyJob() {
   log('⏰ ===== Hourly Job Started =====');
 
-  // Run both scripts in parallel using Promise.all
-  const results = await Promise.all(
-    CONFIG.scripts.map((script, index) => runScript(script, index))
-  );
+  // Run scripts in sequence (one at a time). Parallel execution opens
+  // multiple Chrome windows simultaneously and doubles the request rate
+  // from this IP, which increases anti-bot (Cloudflare/DataDome) risk.
+  const results = [];
+  for (let index = 0; index < CONFIG.scripts.length; index++) {
+    results.push(await runScript(CONFIG.scripts[index], index));
+  }
 
   // Summary
   const successful = results.filter(r => r.success).length;
