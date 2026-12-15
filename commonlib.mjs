@@ -300,7 +300,10 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 		userDataDir,
 		...(systemChrome ? { executablePath: systemChrome } : {}),
 		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--profile-directory=Default', '--window-size=1920,1080', '--lang=en-US'],
-		ignoreDefaultArgs: ['--enable-automation']
+		ignoreDefaultArgs: ['--enable-automation'],
+		// Fail CDP calls (page.evaluate etc.) after 60s instead of the 180s
+		// default, so a hung JS-heavy page doesn't stall the whole run
+		protocolTimeout: 60000
 	});
 
 	try {
@@ -328,6 +331,11 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 
 		for (const [key, url] of urlMap) {
 			console.info(`  parse ${url}`);
+
+			// Wrap each URL in its own try/catch: if one URL hangs or throws
+			// (e.g. a JS-heavy page times out a CDP call), the remaining URLs
+			// still get processed instead of aborting the whole run.
+			try {
 
 			let orgf = key;
 			let dest = url;
@@ -495,6 +503,10 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				} catch (error) {
 					console.error('  error 0 ', error.status);
 				}
+			}
+
+			} catch (error) {
+				console.error(`  ⚠️  failed to parse ${url}: ${error.message}`);
 			}
 		}
 	} catch (error) {
