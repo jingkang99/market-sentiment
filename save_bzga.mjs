@@ -11,10 +11,10 @@ urlMap.set('_bl', 'https://www.benzinga.com/latest');
 //urlMap.set('_bp', 'https://www.benzinga.com/politics');
 //urlMap.set('_bh', 'https://www.benzinga.com/general/health-care');
 
-const title = '//div[contains(@class, "post-card-text")]//span[contains(@class, "inline")]//text()';
-const ulink = '//div[contains(@class, "post-card-text")]//a/@href';
+const title = '//div[contains(@class, "post-card-text")]//div[contains(@class, "post-card-title")]//text()';
+const ulink = '//a[contains(@class, "post-card-article-link")]/@href';
 const publr = '//div[contains(@class, "post-card-text")]//span[contains(@class, "post-teaser")]//text()';
-const ptime = '//div[contains(@class, "post-card-article-link")]//span[contains(@class, "post-elapsed")]//text()';
+const ptime = '//span[contains(@class, "post-elapsed")]//text()';
 
 const item = [title, ulink, publr, ptime];
 

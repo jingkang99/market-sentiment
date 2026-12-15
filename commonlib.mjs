@@ -62,7 +62,7 @@ function timeAgo(input, now = new Date()) {
  */
 function parseTimeString(input) {
   if (!input || typeof input !== 'string') return null;
-  
+
   // Try ISO format first (from datetime attribute)
   const isoMatch = input.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})/);
   if (isoMatch) {
@@ -220,14 +220,86 @@ async function clickLoadMoreCNBC(page) {
 	await new Promise(r => setTimeout(r, 2500));
 }
 
+// ---- Human-like interaction helpers ----
+// Bot detection flags instant jumps and teleporting cursors, so we ease
+// the mouse along a path with jitter and use randomized delays everywhere.
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+/** Move the mouse from a random start point to (targetX, targetY) in eased steps */
+async function humanMouseMove(page, targetX, targetY) {
+	const vp = page.viewport() || { width: 1920, height: 1080 };
+	const startX = rand(100, vp.width - 100);
+	const startY = rand(100, vp.height - 100);
+	await page.mouse.move(startX, startY);
+	await sleep(rand(200, 500));
+
+	const steps = rand(15, 30);
+	for (let i = 1; i <= steps; i++) {
+		const t = i / steps;
+		const ease = 1 - Math.pow(1 - t, 3); // ease-out cubic
+		const x = startX + (targetX - startX) * ease + rand(-3, 3);
+		const y = startY + (targetY - startY) * ease + rand(-3, 3);
+		await page.mouse.move(x, y);
+		await sleep(rand(8, 25));
+	}
+	await page.mouse.move(targetX, targetY);
+	await sleep(rand(100, 300));
+}
+
+/** Scroll down gradually with mouse-wheel events, like a real reader */
+async function humanScroll(page) {
+	const vp = page.viewport() || { width: 1920, height: 1080 };
+	const total = rand(vp.height * 2, vp.height * 4);
+	let pos = 0;
+	while (pos < total) {
+		const delta = rand(60, 180);
+		pos += delta;
+		await page.mouse.wheel({ deltaY: delta });
+		await sleep(rand(80, 250));
+	}
+	await sleep(rand(500, 1200));
+}
+
 export async function parseNewsTitle(urlMap, pcnt, item){
 	// Check if any URL is thestreet.com (requires headless: false for DataDome bypass)
 	const needsVisibleBrowser = Array.from(urlMap.values()).some(url => /www\.thestreet\.com/.test(url));
 	
-    const userDataDir = path.join(os.tmpdir(), 'puppeteer-profile');
+	// Use a FRESH profile directory per run. Cloudflare/DataDome flag a
+	// profile after automated visits, so reusing one profile makes every
+	// subsequent run get blocked. A new dir each run starts clean and loads
+	// reliably (verified: fresh profiles load, reused flagged ones get blocked).
+	const userDataDir = path.join(os.tmpdir(), 'puppeteer-profile-' + Date.now() + '-' + process.pid);
+	
+	// Prefer the system Chrome/Chromium over puppeteer's bundled build:
+	// Cloudflare/DataDome fingerprint the browser binary + version, and a
+	// mismatch between the real browser build and our UA is a detection signal
+	const chromeCandidates = process.platform === 'win32'
+		? [
+			'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+			'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+			path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
+		]
+		: [
+			'/usr/bin/google-chrome',
+			'/usr/bin/google-chrome-stable',
+			'/opt/google/chrome/chrome',
+			'/usr/bin/chromium-browser',
+			'/usr/bin/chromium',
+			'/snap/bin/chromium',
+		];
+	const systemChrome = chromeCandidates.find(p => fs.existsSync(p));
+
+	// headless:false needs a display (X11/Wayland). On a headless Linux
+	// server with no DISPLAY, fall back to headless so launch doesn't crash.
+	const hasDisplay = process.platform !== 'linux' || !!process.env.DISPLAY;
+	const headless = !needsVisibleBrowser || !hasDisplay;
+
 	const browser = await puppeteer.launch({
-		headless: !needsVisibleBrowser, // false for thestreet, true for others
-		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage'],
+		headless,
+		userDataDir,
+		...(systemChrome ? { executablePath: systemChrome } : {}),
+		args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled', '--profile-directory=Default', '--window-size=1920,1080', '--lang=en-US'],
 		ignoreDefaultArgs: ['--enable-automation']
 	});
 
@@ -235,29 +307,23 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 		const page = await browser.newPage();
 
 		await page.setViewport({ width: 1920, height: 1080 });
-		await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+		// Only spoof a UA when we can't confirm the real browser version.
+		// A mismatched UA vs. actual Chromium build is a detection signal,
+		// so let the system browser use its own (matching) UA when available.
+		if (!systemChrome) {
+			await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36');
+		}
 
-		// Inject stealth scripts to avoid bot detection
+		// Inject stealth scripts to avoid bot detection.
+		// NOTE: only patch navigator props - never replace window.chrome
+		// wholesale, and DON'T override navigator.plugins with plain numbers:
+		// some sites' JS iterates plugins as a real PluginArray and throws,
+		// which halts client-side rendering (broke Benzinga's feed).
 		await page.evaluateOnNewDocument(() => {
 			Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-			Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
 			Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
-			window.chrome = { runtime: {} };
-			
-			// Add more realistic browser properties
 			Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
 			Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
-		});
-
-		// Block heavy media/ads if you only want article/market DOM updates faster
-		await page.setRequestInterception(true);
-		page.on('request', (req) => {
-			const type = req.resourceType();
-			if (['image', 'media', 'font'].includes(type)) {
-				// req.abort();
-			} else {
-				req.continue();
-			}
 		});
 
 		for (const [key, url] of urlMap) {
@@ -278,10 +344,19 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				}
 			}
 			
+			// Benzinga: navigate directly to the target URL. Testing showed
+			// that a homepage warm-up navigation actually correlates with
+			// Cloudflare blocking /latest, so we skip it here.
+			
 			// pcnt = target number of entries (news items) to collect for this URL
 			// Keep paginating until we've collected at least pcnt entries or run out of pages
 			let totalCollected = 0;
 			let maxPages = 50; // Safety limit to prevent infinite loops
+			
+			// Only TheStreet supports URL pagination (/page/N). Other sites
+			// (Benzinga, CNBC, Yahoo) use "Load more" buttons instead, so we
+			// stay on the first page and never append page numbers to the URL.
+			const supportsUrlPagination = /www\.thestreet\.com/.test(url);
 			
 			for (let i = 0; i < maxPages; i++) {
 				// Stop if we've collected enough entries
@@ -291,47 +366,80 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				}
 				
 				let s = i + 1;
-				// Build pagination URL based on site pattern
-				if (/www\.thestreet\.com/.test(url)) {
+				if (supportsUrlPagination) {
 					// TheStreet uses /page/N pattern
 					dest = s > 1 ? `${url}/page/${s}` : url;
 				} else {
-					// Other sites append number directly
-					dest = s > 1 ? url + s : url;
+					// Stay on the base URL - no pagination jumping
+					dest = url;
 				}
 
-				const response = await page.goto(dest, {waitUntil: 'domcontentloaded', timeout: 45000});
+				// Benzinga renders article cards client-side after its data
+				// fetches settle, so wait for network idle there; other sites
+				// are fine with domcontentloaded.
+				const isBenzinga = /www\.benzinga\.com/.test(url);
+				const response = await page.goto(dest, {waitUntil: isBenzinga ? 'networkidle2' : 'domcontentloaded', timeout: 60000});
 
-				// Wait a bit for JS to render
-				await new Promise(r => setTimeout(r, 3000));
+				// Wait a bit for JS to render (randomized, not a fixed delay)
+				await sleep(rand(2500, 4500));
 
-				if (/www\.benzinga\.com/.test(url)) {
-					await autoScrollToBottom(page);
-					try {
-						for (let p = 1; p <= 5; p++) {
-							await page.locator('div ::-p-text(Load more)').click();
-							await new Promise((resolve) => setTimeout(resolve, 1000));
-						}
-					} catch (error) {
-						console.info("  no load more found")
+				// Benzinga: the feed renders client-side and can be slow.
+				// Poll patiently for article cards WITHOUT reloading (reloading
+				// repeatedly looks bot-like and triggers Cloudflare blocks).
+				if (isBenzinga) {
+					const cardCount = async () => page.evaluate(() =>
+						document.querySelectorAll('.post-card-wrapper, [class*="post-card-feed"]').length
+					).catch(() => 0);
+
+					let cards = await cardCount();
+					// Wait up to ~25s for the feed to hydrate, checking periodically
+					for (let w = 0; w < 10 && cards === 0; w++) {
+						await sleep(2500);
+						cards = await cardCount();
 					}
+					if (cards > 0) {
+						console.info(`  ✓ ${cards} article cards rendered`);
+					} else {
+						console.info('  ⚠️  article cards did not render (feed may be slow)');
+					}
+				}
+
+				if (isBenzinga) {
+					// Gentle human-like scroll only (the initial feed already has
+					// plenty of cards; avoid aggressive clicking that trips Cloudflare)
+					await humanScroll(page);
 				} else if (/www\.cnbc\.com/.test(url)) {
 					await clickLoadMoreCNBC(page);
 				}
 
 				let file = tmDir + orgf + s + '.html'
-				const html = await page.content();
-				fs.writeFileSync(file, html, 'utf8');
+				let html = await page.content();
 
-				// Check if blocked by DataDome
-				if (html.length < 5000 && html.includes('captcha')) {
-					console.info('  ⚠️  Blocked by anti-bot protection, retrying...');
-					await new Promise(r => setTimeout(r, 5000));
-					const retryHtml = await page.content();
-					if (retryHtml.length > 5000) {
-						fs.writeFileSync(file, retryHtml, 'utf8');
+				// Detect anti-bot block pages (DataDome captcha OR Cloudflare
+				// "Sorry, you have been blocked"). Retry with a reload + backoff
+				// since these blocks are often transient/rate-based.
+				const isBlocked = (h) =>
+					h.length < 6000 &&
+					(h.includes('captcha') || h.includes('Sorry, you have been blocked') || h.includes('Attention Required'));
+
+				let attempt = 0;
+				while (isBlocked(html) && attempt < 3) {
+					attempt++;
+					console.info(`  ⚠️  Blocked by anti-bot protection (attempt ${attempt}/3), reloading...`);
+					await sleep(rand(4000, 8000));
+					try {
+						await page.reload({waitUntil: 'domcontentloaded', timeout: 45000});
+						await sleep(rand(3000, 6000));
+						html = await page.content();
+					} catch (e) {
+						console.info('  reload failed:', e.message);
+						break;
 					}
 				}
+				if (isBlocked(html)) {
+					console.info('  ⚠️  Still blocked after retries, skipping this page');
+				}
+				fs.writeFileSync(file, html, 'utf8');
 
 				const col_t = extractHtmlText(html, item[0]);
 				const col_u = extractHtmlText(html, item[1]);
@@ -387,17 +495,30 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 				fs.writeFileSync(file, sql, 'utf8');
 
 				try {
-					const output = execSync(`sqlite3 ${sqldb} < ${file} &>/dev/null `, { encoding: 'utf8' });
+					// Feed the SQL file to sqlite3 via stdin. Avoids the
+					// bash-only `&>/dev/null` redirect (breaks on Windows cmd
+					// and on Ubuntu's dash /bin/sh). stdio:'ignore' silences
+					// sqlite3's output on both platforms.
+					execSync(`sqlite3 "${sqldb}"`, {
+						input: fs.readFileSync(file),
+						stdio: ['pipe', 'ignore', 'ignore'],
+					});
 					console.log("  info saved to db");
 				} catch (error) {
 					console.error('  error 0 ', error.status);
 				}
+				
+				// Sites without URL pagination: only process the first page,
+				// then stop (extra content comes from "Load more" clicks)
+				if (!supportsUrlPagination) break;
 			}
 		}
 	} catch (error) {
 		console.error('  error 1 ', error);
 	} finally {
 		await browser.close();
+		// Clean up the per-run profile dir so temp doesn't accumulate
+		try { fs.rmSync(userDataDir, {recursive: true, force: true}); } catch (e) {}
 	}
 }
 
