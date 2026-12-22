@@ -82,14 +82,16 @@ function parseTimeString(input) {
     return new Date(Date.now() - num * table[unit]);
   }
   
-  // Try absolute date format like "Aug 18, 2026" or "Dec 12, 2026"
-  const dateMatch = input.match(/([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})/);
-  if (dateMatch) {
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    const month = months.indexOf(dateMatch[1]);
-    if (month >= 0) {
-      const d = new Date(parseInt(dateMatch[3]), month, parseInt(dateMatch[2]));
-      if (!isNaN(d.getTime())) return d;
+  // Try absolute date format like "Aug 18, 2026", "Dec 12, 2026", or "December 18, 2026"
+  if (!/\d{1,2}:\d{2}/.test(input)) {
+    const dateMatch = input.match(/\b([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{4})/);
+    if (dateMatch) {
+      const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+      const month = months.indexOf(dateMatch[1].slice(0, 3).toLowerCase());
+      if (month >= 0) {
+        const d = new Date(parseInt(dateMatch[3]), month, parseInt(dateMatch[2]), 12, 0, 0);
+        if (!isNaN(d.getTime())) return d;
+      }
     }
   }
   
@@ -462,6 +464,16 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					} else if (/www\.cnbc\.com/.test(url)) {
 						// CNBC: use fixed relative time
 						pubt = getTimeAgoString('1m');
+					} else if (/pressreach\.com/.test(url)) {
+						// PressReach provides date strings like "December 18, 2026" (no time).
+						// Use the parsed time when present; otherwise default to 12:00:00.
+						const parsed = timeStr ? parseTimeString(timeStr) : null;
+						const base = parsed || new Date();
+						const hasTime = /\d{1,2}:\d{2}|ago/i.test(timeStr) || parseDuration(timeStr) !== null;
+						if (!hasTime) {
+							base.setHours(12, 0, 0, 0);
+						}
+						pubt = formatDate(base);
 					} else {
 						// Yahoo/Benzinga: relative time like "40m", "2 hours ago"
 						// If empty, use current time
@@ -483,6 +495,10 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 					if (/www\.thestreet\.com/.test(url)) {
 						pubs = 'thestreet';
 						idns = 's' + idns.toString();
+					}
+					if (/pressreach\.com/.test(url)) {
+						pubs = 'pressreach';
+						idns = 'p' + idns.toString();
 					}
 
 					sql = sql + "INSERT OR IGNORE INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('" + idns + "', '" + pubt + "', '" + pubs + "', '" + news + "', '" + link + "');\n"
@@ -532,20 +548,16 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 }
 
 /*
-CREATE TABLE "newsdepot" (
-    "id" INTEGER PRIMARY KEY NOT NULL,
-    "idns" TEXT NOT NULL UNIQUE,
-    "pubt" TEXT NOT NULL,
-    "pubs" TEXT NOT NULL,
-    "news" TEXT NOT NULL,
-    "link" TEXT NULL,
-    "baro" TEXT NULL,
-    "keyw" TEXT NULL,
-    "ners" TEXT NULL
-) STRICT;
-
-INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('083558184', '11/30', 'yahoo', 'news1', 'https://url1');
-INSERT INTO newsdepot (idns, pubt, pubs, news, link) VALUES ('077777777', '12/30', 'googe', 'news2', 'https://url8');
+CREATE TABLE "newsdepot" ( "id" INTEGER PRIMARY KEY NOT NULL, 
+"idns" TEXT NOT NULL UNIQUE, 
+"pubt" TEXT NOT NULL, 
+"pubs" TEXT NOT NULL, 
+"news" TEXT NOT NULL, 
+"link" TEXT NULL, 
+baro INTEGER, 
+metr INTEGER, 
+tick TEXT, 
+word TEXT, mark TEXT) STRICT
 
 sqlite3 /opt/trailbase/traildepot/data/main.db < 1.sql
 
