@@ -8,7 +8,7 @@ import puppeteer from 'puppeteer';
 import { createHash } from 'crypto';
 import process from 'process';
 
-const sqldb = '/opt/trailbase/traildepot/data/main.db';
+const sqldb = process.env.SQLDB || '/opt/trailbase/traildepot/data/main.db';
 const tmDir = process.env.NEWS ? process.env.NEWS + '/' : './';
 
 /**
@@ -548,19 +548,23 @@ export async function parseNewsTitle(urlMap, pcnt, item){
 }
 
 /*
-CREATE TABLE "newsdepot" ( "id" INTEGER PRIMARY KEY NOT NULL, 
+CREATE TABLE "newsdepot" ( 
+"id" INTEGER PRIMARY KEY NOT NULL, 
 "idns" TEXT NOT NULL UNIQUE, 
 "pubt" TEXT NOT NULL, 
 "pubs" TEXT NOT NULL, 
-"news" TEXT NOT NULL, 
-"link" TEXT NULL, 
-baro INTEGER, 
-metr INTEGER, 
-tick TEXT, 
-word TEXT, mark TEXT) STRICT
+"news" TEXT NOT NULL UNIQUE, 
+"link" TEXT NULL UNIQUE, 
+"baro" INTEGER, 
+"metr" INTEGER, 
+"tick" TEXT, 
+"word" TEXT, 
+"mark" TEXT) STRICT
 
-sqlite3 /opt/trailbase/traildepot/data/main.db < 1.sql
+sqlite3 $SQLDB ".dump newsdepot" > 1
+grep "^INSERT INTO" 1  > _insert.sql
 
-show all news titles
-cut -c 73- *.sql | awk -F"', '" '{print $1, $4}'
+cd D:\dev\traildepot\data
+D:\dev\sqlite3.exe main.db < d:\2.sql
+
 */
