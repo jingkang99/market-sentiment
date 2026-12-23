@@ -34,8 +34,23 @@ const CONFIG = {
 };
 
 // ========== LOGGER ==========
+// Readable local timestamp, e.g. "2026-12-23 11:51:38 PST (UTC-08:00)"
+function formatLocalTimestamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? '+' : '-';
+  const offset = `${sign}${pad(Math.floor(Math.abs(offsetMinutes) / 60))}:${pad(Math.abs(offsetMinutes) % 60)}`;
+  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' })
+    .formatToParts(date)
+    .find(part => part.type === 'timeZoneName')?.value;
+
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ` +
+    `${zone ?? 'UTC'} (UTC${offset})`;
+}
+
 function log(message) {
-  const timestamp = new Date().toISOString();
+  const timestamp = formatLocalTimestamp();
   const logMessage = `[${timestamp}] ${message}`;
   console.log(logMessage);
 
