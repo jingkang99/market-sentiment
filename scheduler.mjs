@@ -17,7 +17,9 @@ const CONFIG = {
   scripts: [
     './save_yhoo.mjs',
     './save_cnbc.mjs',
-    './save_bzga.mjs'
+    './save_bzga.mjs',
+	'./save_prss.mjs',
+	'./save_strt.mjs'
   ],
 
   // Enable file logging
